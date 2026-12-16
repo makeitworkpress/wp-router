@@ -3,7 +3,7 @@
     "description": "This class allows to add basic routes for templates, extending WordPress templating capabilities.",
     "license": "GPL",
     "require": {
-        "php": ">=5.3"
+        "php": ">=7.1"
     },
     "autoload": {
         "psr-4": {
