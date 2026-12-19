@@ -79,11 +79,10 @@ class Router {
         }, 10, 1 );
         
         /**
-         * Add our rewrites, but only if there are pretty permalinks
+         * Add our rewrites. These are only used with pretty permalinks, but are always registered,
+         * so they are included as well when the permalink structure is changed later on.
          */
-        if( $this->structure ) {
-            $this->rewrite();
-        }
+        $this->rewrite();
         
         /**
          * Locate our templates and add additional settings
@@ -116,7 +115,8 @@ class Router {
 
     /**
      * Retrieves the name of the requested template, if it is valid
-     * Valid templates are the keys of the routes or simple names (letters, numbers, dashes and underscores), preventing path traversal.
+     * Valid templates are the keys of the registered routes, so other files in the templates folder can not be requested.
+     * Route keys may contain subfolders, but never traverse upwards.
      *
      * @return string The name of the template, or an empty string if no (valid) template is requested
      */
@@ -124,7 +124,7 @@ class Router {
 
         $name = get_query_var( $this->get_query_var() );
 
-        if( ! is_string($name) || $name === '' ) {
+        if( ! is_string($name) || $name === '' || ! isset($this->routes[$name]) ) {
             return '';
         }
 
@@ -132,12 +132,26 @@ class Router {
             return $name;
         }
 
-        // Route keys may contain subfolders, but never traverse upwards
-        if( isset($this->routes[$name]) && strpos($name, '..') === false && strpos($name, "\0") === false && ! preg_match('#^[/\\\\]#', $name) ) {
+        if( strpos($name, '..') === false && strpos($name, "\0") === false && ! preg_match('#^[/\\\\]#', $name) ) {
             return $name;
         }
 
         return '';
+
+    }
+
+    /**
+     * Formats a route to a rewrite pattern, where the trailing slash is optional.
+     * For example, both custom and custom/ become custom/?$
+     *
+     * @param  string $route The route
+     * @return string        The rewrite pattern, or an empty string for an empty route
+     */
+    private function get_pattern( string $route ): string {
+
+        $route = trim( $route, '/' );
+
+        return $route === '' ? '' : $route . '/?$';
 
     }
     
@@ -147,32 +161,48 @@ class Router {
     private function rewrite(): void {
         
         $routes     = $this->routes;
-        $structure  = $this->structure;
         $query_var  = $this->get_query_var();
         
-        // Adds our rewrite rules based on our routes, and makes sure they are prefixed.
-        add_action('init', function() use( $routes, $query_var, $structure ) {
+        /**
+         * Adds our rewrite rules based on our routes on top of the other rules, and makes sure they are prefixed.
+         * The rules are added when WordPress generates the rewrite rules, so the current permalink structure is always used.
+         */
+        add_filter('rewrite_rules_array', function( $rules ) use( $routes, $query_var ) {
+
+            $structure = get_option('permalink_structure');
             
             // Watch our prefixes for pretty permalinks, which may include the /blog prefix
             $prefix = '';
-            if( preg_match('/(?U)(.*)(\/%.*%\/)/', $structure, $matches) ) {             
+            if( is_string($structure) && preg_match('/(?U)(.*)(\/%.*%\/)/', $structure, $matches) ) {             
                 if( trim($matches[1], '/') !== '' ) {              
                     $prefix = trim($matches[1], '/') . '/';
                 } 
             }
 
+            $custom = [];
+
             // Register our custom routes
             foreach( $routes as $name => $properties ) {
 
-                // Adds the rewrite rule, both prefixed and not prefixed
-                if( is_array($properties) && isset($properties['route']) && is_string($properties['route']) ) {
-                    if( $prefix ) {
-                        add_rewrite_rule( $prefix . $properties['route'] . '?$', 'index.php?' . $query_var . '=' . $name, 'top' );
-                    }
-                    add_rewrite_rule( $properties['route'] . '?$', 'index.php?' . $query_var . '=' . $name, 'top' );
+                if( ! is_array($properties) || ! isset($properties['route']) || ! is_string($properties['route']) ) {
+                    continue;
                 }
+
+                $pattern = $this->get_pattern( $properties['route'] );
+
+                if( ! $pattern ) {
+                    continue;
+                }
+
+                // Adds the rewrite rule, both prefixed and not prefixed
+                if( $prefix ) {
+                    $custom[$prefix . $pattern] = 'index.php?' . $query_var . '=' . $name;
+                }
+                $custom[$pattern] = 'index.php?' . $query_var . '=' . $name;
                 
             }
+
+            return $custom + (array) $rules;
             
         });
         
@@ -201,16 +231,14 @@ class Router {
                 $located = locate_template( $folder . '/' . $name . '.php' );
             }
              
-            // Without a template, we keep the original template. When debugging, an error message is displayed instead (like before).
+            // Without a template, we keep the original template. When debugging, a notice is triggered as well.
             if( ! $located ) {
 
                 if( defined('WP_DEBUG') && WP_DEBUG ) {
-                    $error = new WP_Error( 
-                        'missing_template', 
-                        sprintf( __('The file for the template %s does not exist', 'wp-router'), '<b>' . esc_html($name) . '</b>') 
+                    trigger_error( 
+                        esc_html( sprintf( __('WP Router: the file for the template %s does not exist.', 'wp-router'), $name ) ), 
+                        E_USER_NOTICE 
                     );
-                    echo wp_kses( $error->get_error_message(), ['b' => []] );
-                    return apply_filters('wp_router_template', false);
                 }
 
                 return $template;

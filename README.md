@@ -46,22 +46,22 @@ Create a new instance of the Router class with the array of routes as an argumen
     
 * The keys of the routes array self indicate the names of the specific template and will also refer to the name of the specific file in your templates folder. Thus, the key custom in the above example will look for the custom.php template file within the templates folder.
 * The route key in the values of this array indicate the Regular Expression for the permalink, while the title key indicates an optional title that is displayed in the head section of your website. 
-* The route is added as a rewrite rule with `?$` appended, so the route `custom/` matches both yourwebsite.dev/custom and yourwebsite.dev/custom/. Hence, end your routes with a slash. Routes without a (string) route key are not added as rewrite rule.
+* Leading and trailing slashes of a route are removed and `/?$` is appended, so both the routes `custom` and `custom/` match yourwebsite.dev/custom and yourwebsite.dev/custom/. Routes without a (string) route key, or with an empty route, are not added as rewrite rule.
 * If your permalink structure has a prefix, such as `/blog/%postname%/`, each route is added both with and without this prefix.
 * The title replaces the title part of the document title, using the `document_title_parts` filter.
 * Route keys may contain subfolders, such as `'shop/cart'`, which loads cart.php from the shop folder within your templates folder.
 * Optionally, you can define a custom folder for your templates as a second argument and the custom variable by which a template is queried in the third argument. By default, the templates folder in your theme or child theme is expected.
 * A relative folder is looked up with `locate_template`, so a template in the child theme overrides the one in the parent theme. A folder is used as an absolute path if it contains `ABSPATH`, or if it is an absolute path to an existing directory. For absolute folders, a template should resolve to a file within that folder.
 * In addition, you can set debug to true to output all current rewrite rules on the front-end (only displayed to users that can manage options)
-* For security, the requested template name may only contain letters, numbers, dashes and underscores (or exactly match a key of your routes) and is always loaded from the templates folder. If a template does not exist, the original template is loaded. With WP_DEBUG enabled, an error message is displayed instead.
-* The query variable is a public query variable. Hence, any template in your templates folder with a valid name can also be requested directly, such as yourwebsite.dev/?template=custom, even if there is no route for it. Only store templates in this folder that may be publicly visible.
+* For security, only templates that are a key of your routes can be requested, and they are always loaded from the templates folder. Other files in the templates folder can not be requested. If a template does not exist, the original template is loaded. With WP_DEBUG enabled, a notice is triggered as well.
+* The query variable is a public query variable. Hence, the templates of your routes can also be requested directly, such as yourwebsite.dev/?template=custom.
 * If a template is loaded, `$wp_query->is_404` is set to false and `$wp_query->is_custom` is set to true. In addition, the body class `template-{name}` is added (slashes in the name are replaced by dashes), such as `template-custom`.
 
 ### Include template
 Include the specific templates in your theme. In the case above, you need to have have a custom.php and an another.php template in the folder /templates/ in your parent or child theme. Obviously, this will be another folder if you changed the second argument.
 
 ### Flush Permalinks
-After adding new routes, do not forget to flush your permalinks. The easiest way to do is to head over to your permalink settings and save your settings. Please note that the custom routes are only added if pretty permalinks are enabled. With plain permalinks, templates can only be reached through the query variable, such as yourwebsite.dev/?template=custom.
+After adding new routes, do not forget to flush your permalinks. The easiest way to do is to head over to your permalink settings and save your settings. The rewrite rules are added when WordPress generates its rules, using the permalink structure at that moment, so they are also correct after you change the permalink structure. They are only used if pretty permalinks are enabled. With plain permalinks, templates can only be reached through the query variable, such as yourwebsite.dev/?template=custom.
 
 ### Filters
 The following filters are available. Because the first two are applied when the class is constructed, add them before creating the instance.
@@ -73,7 +73,7 @@ Filters the folder in which the templates are stored. Receives the `$folder` arg
 Filters the query variable by which the template is identified. Receives the `$query_var` argument and may return a string or an array of query variables.
 
 **wp_router_template**
-Filters the path of the located template, just before it is returned to the `template_include` filter. If the template does not exist and WP_DEBUG is enabled, it receives `false`.
+Filters the path of the located template, just before it is returned to the `template_include` filter. It is not applied if the template does not exist.
 
     add_filter( 'wp_router_template_folder', function( $folder ) {
         return 'views';
